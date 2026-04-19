@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"flag"
+	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -11,8 +14,6 @@ import (
 
 	"boot.dev/linko/internal/store"
 )
-
-var logger = log.New(os.Stderr, "DEBUG: ", log.LstdFlags)
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -26,13 +27,50 @@ func main() {
 	os.Exit(status)
 }
 
+type closeFunc func() error
+
+func initializeLogger(linkoLogFile string) (*log.Logger, closeFunc, error) {
+	if linkoLogFile == "" {
+		return log.New(os.Stderr, "", log.LstdFlags), func() error { return nil }, nil
+	}
+
+	logFile, err := os.OpenFile(linkoLogFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
+	if err != nil {
+		return nil, nil, fmt.Errorf("Failed to open log file: %v", err)
+	}
+
+	bufferedFile := bufio.NewWriterSize(logFile, 8192)
+	multiWriter := io.MultiWriter(os.Stderr, bufferedFile)
+	closeFn := func() error {
+		if err := bufferedFile.Flush(); err != nil {
+			return fmt.Errorf("Failed to flush log file: %w", err)
+		}
+		if err := logFile.Close(); err != nil {
+			return fmt.Errorf("Failed to close log file: %w", err)
+		}
+		return nil
+	}
+	return log.New(multiWriter, "INFO: ", log.LstdFlags), closeFn, nil
+}
+
 func run(ctx context.Context, cancel context.CancelFunc, httpPort int, dataDir string) int {
-	st, err := store.New(dataDir)
+	logger, closeFn, err := initializeLogger(os.Getenv("LINKO_LOG_FILE"))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Failed to initialize logger: %v\n", err)
+		return 1
+	}
+	defer func() {
+		if err := closeFn(); err != nil {
+			fmt.Fprintf(os.Stderr, "Failed to close logger: %v\n", err)
+		}
+	}()
+
+	st, err := store.New(dataDir, logger)
 	if err != nil {
 		logger.Printf("failed to create store: %v\n", err)
 		return 1
 	}
-	s := newServer(*st, httpPort, cancel)
+	s := newServer(*st, httpPort, cancel, logger)
 	var serverErr error
 	go func() {
 		serverErr = s.start()
