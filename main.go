@@ -40,7 +40,7 @@ func initializeLogger(linkoLogFile string) (*slog.Logger, closeFunc, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("Failed to open log file: %v", err)
 	}
-	infoHandler := slog.NewTextHandler(logFile, &slog.HandlerOptions{
+	infoHandler := slog.NewJSONHandler(logFile, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
 	})
 
