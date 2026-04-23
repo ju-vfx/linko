@@ -28,9 +28,21 @@ func main() {
 
 type closeFunc func() error
 
+func replaceAttr(groups []string, a slog.Attr) slog.Attr {
+	if a.Key == "error" {
+		err, ok := a.Value.Any().(error)
+		if !ok {
+			return a
+		}
+		return slog.String("error", fmt.Sprintf("%+v", err))
+	}
+	return a
+}
+
 func initializeLogger(linkoLogFile string) (*slog.Logger, closeFunc, error) {
 	debugHandler := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
-		Level: slog.LevelDebug,
+		Level:       slog.LevelDebug,
+		ReplaceAttr: replaceAttr,
 	})
 	if linkoLogFile == "" {
 		return slog.New(debugHandler), func() error { return nil }, nil
@@ -41,7 +53,8 @@ func initializeLogger(linkoLogFile string) (*slog.Logger, closeFunc, error) {
 		return nil, nil, fmt.Errorf("Failed to open log file: %v", err)
 	}
 	infoHandler := slog.NewJSONHandler(logFile, &slog.HandlerOptions{
-		Level: slog.LevelInfo,
+		Level:       slog.LevelInfo,
+		ReplaceAttr: replaceAttr,
 	})
 
 	bufferedFile := bufio.NewWriterSize(logFile, 8192)
